@@ -2,7 +2,13 @@ import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { getDb } from "../../lib/db";
-import { buildDashboardView, loadDashboard, parseDashboardQuery } from "../../modules/analytics";
+import { tryLoadStrengthSessions } from "../../modules/activities";
+import {
+  buildDashboardView,
+  buildStrengthView,
+  loadDashboard,
+  parseDashboardQuery,
+} from "../../modules/analytics";
 import { localDay, parseAnchor } from "../../modules/calendar";
 import { requireAllowedHost } from "../workoutDeps";
 
@@ -30,8 +36,10 @@ export default async function Page({
   const today = localDay(new Date());
   const query = parseDashboardQuery(params.period, params.n);
   const anchor = parseAnchor(first(params.date), today);
-  const data = await loadDashboard(getDb(), { ...query, anchor }, today);
+  const db = getDb();
+  const data = await loadDashboard(db, { ...query, anchor }, today);
   const view = buildDashboardView(data, query, anchor);
+  const strength = buildStrengthView(await tryLoadStrengthSessions(db, data.periodSet));
   const { nav, trend } = view;
 
   return (
@@ -194,6 +202,62 @@ export default async function Page({
             </p>
           </>
         )}
+      </section>
+
+      <section aria-labelledby="strength-h">
+        <h2 id="strength-h">Strength training</h2>
+        {strength === null ? (
+          <p>Strength statistics are unavailable.</p>
+        ) : (
+          <>
+            {strength.notices.map((n) => (
+              <p key={n} role="status">
+                {n}
+              </p>
+            ))}
+            {strength.rows.length === 0 ? (
+              <p>No strength sets in this range.</p>
+            ) : (
+              <>
+                <Scroll label="Strength training table">
+                  <table>
+                    <caption>Active sets, reps and volume per week and exercise category</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Week</th>
+                        <th scope="col">Category</th>
+                        <th scope="col">Active sets</th>
+                        <th scope="col">Reps</th>
+                        <th scope="col">Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {strength.rows.map((r) => (
+                        <tr key={`${r.week} ${r.category}`}>
+                          <th scope="row">{r.week}</th>
+                          <td>{r.category}</td>
+                          <td>{r.sets}</td>
+                          <td>{r.reps}</td>
+                          <td>{r.volume}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Scroll>
+                <p>Volume is reps × weight. Rest sets are excluded.</p>
+                {strength.hasUnknown ? (
+                  <p>
+                    &quot;n of m&quot; means only n of m sets have the values needed for that total.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </>
+        )}
+        <p>
+          Export all strength sets (every period): <a href="/api/strength-sets?format=csv">CSV</a>{" "}
+          <a href="/api/strength-sets?format=json">JSON</a>
+        </p>
       </section>
 
       <section aria-labelledby="notes-h">

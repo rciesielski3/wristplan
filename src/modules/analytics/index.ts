@@ -16,7 +16,7 @@ export {
   type VolumeReport,
   type VolumeStats,
 } from "./aggregate";
-export { formatDelta, formatOf, formatPercent } from "./format";
+export { formatDelta, formatOf, formatPercent, withKnown } from "./format";
 export {
   DASHBOARD_ACTIVITY_LIMIT,
   type DashboardData,
@@ -35,6 +35,7 @@ export {
   parsePeriodKind,
   shiftAnchor,
 } from "./periods";
+export { aggregateStrength, buildStrengthView, type StrengthWeekStats } from "./strength";
 export {
   buildDashboardView,
   buildKpiTiles,

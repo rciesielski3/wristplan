@@ -58,3 +58,23 @@ export function wrapFit(data: readonly number[]): Uint8Array {
 export function encodeFit(messages: readonly FitMessage[]): Uint8Array {
   return wrapFit(messages.flatMap(encodeMessage));
 }
+
+// Field numbers and scales: message 225 in fit-file-parser/dist/profile.js.
+export const field = (num: number, base: FitField["base"], ...values: number[]): FitField => ({
+  num,
+  base,
+  values,
+});
+export const duration = (raw: number) => field(0, BASE.uint32, raw);
+export const repetitions = (raw: number) => field(3, BASE.uint16, raw);
+export const weight = (raw: number) => field(4, BASE.uint16, raw);
+export const setType = (raw: number) => field(5, BASE.enum, raw);
+export const startTime = (raw: number) => field(6, BASE.uint32, raw);
+export const category = (...raw: number[]) => field(7, BASE.uint16, ...raw);
+export const subtype = (...raw: number[]) => field(8, BASE.uint16, ...raw);
+export const set = (...fields: FitField[]): FitMessage => ({ global: 225, fields });
+
+export const REST = 0;
+export const ACTIVE = 1;
+export const NONE16 = 0xffff;
+export const NONE32 = 0xffffffff;

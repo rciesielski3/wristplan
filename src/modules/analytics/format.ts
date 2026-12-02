@@ -3,6 +3,12 @@ import type { Delta } from "./aggregate";
 
 const EMPTY = "—";
 
+/** Marks a total that only covers `known` of `count` items. */
+export function withKnown(value: string, known: number, count: number): string {
+  if (known >= count) return value;
+  return `${known === 0 ? EMPTY : value} (${known} of ${count})`;
+}
+
 export function formatPercent(ratio: number | null): string {
   if (ratio === null || !Number.isFinite(ratio)) return EMPTY;
   return `${Math.round(ratio * 100)}%`;
