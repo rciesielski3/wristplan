@@ -4,6 +4,7 @@ export {
   type GarminClient,
   type GarminClientOptions,
   type ListActivitiesInput,
+  MAX_FIT_BYTES,
 } from "./client";
 export { type GarminConfig, loadGarminConfig } from "./config";
 export {

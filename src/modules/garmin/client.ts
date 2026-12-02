@@ -48,7 +48,7 @@ const MAX_DETAIL = 200;
 const DEFAULT_TIMEOUT_MS = 30_000;
 // Tokens live 24h; refresh early so a token never expires mid-request.
 const TOKEN_TTL_MS = 23 * 60 * 60 * 1000;
-const MAX_FIT_BYTES = 50 * 1024 * 1024;
+export const MAX_FIT_BYTES = 50 * 1024 * 1024;
 const MAX_ZIP_BYTES = MAX_FIT_BYTES;
 
 const JWT_SHAPE = /^[\w-]+\.[\w-]+\.[\w-]+$/;
