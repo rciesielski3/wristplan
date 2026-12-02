@@ -7,8 +7,12 @@ import {
   type FitMessage,
   wrapFit,
 } from "../../../test/fit-helpers";
-import { MAX_FIT_BYTES } from "../garmin";
-import { FitParseError, parseStrengthSets } from "./strength";
+import {
+  FitParseError,
+  MAX_STRENGTH_FIT_BYTES,
+  MAX_STRENGTH_SETS,
+  parseStrengthSets,
+} from "./strength";
 
 // Field numbers and scales: message 225 in fit-file-parser/dist/profile.js.
 const field = (num: number, base: FitField["base"], ...values: number[]): FitField => ({
@@ -99,6 +103,18 @@ describe("parseStrengthSets", () => {
     ]);
   });
 
+  it("takes the subtype from the position of the chosen category", () => {
+    const bytes = encodeFit([
+      set(setType(ACTIVE), category(60_000, 5), subtype(7, 9)),
+      set(setType(ACTIVE), category(NONE16, 5), subtype(7, NONE16)),
+    ]);
+
+    expect(parseStrengthSets(bytes)).toStrictEqual([
+      { ...empty, type: "active", category: "core", categorySubtype: 9 },
+      { ...empty, type: "active", category: "core" },
+    ]);
+  });
+
   it("drops sets without an active or rest type", () => {
     const bytes = encodeFit([
       set(setType(7), repetitions(1)),
@@ -148,7 +164,17 @@ describe("parseStrengthSets", () => {
   });
 
   it("rejects input over the size limit", () => {
-    expect(() => parseStrengthSets(new Uint8Array(MAX_FIT_BYTES + 1))).toThrow(
+    expect(() => parseStrengthSets(new Uint8Array(MAX_STRENGTH_FIT_BYTES + 1))).toThrow(
+      new FitParseError("fit file exceeds size limit"),
+    );
+  });
+
+  it("limits the number of sets", () => {
+    const sets = (count: number) =>
+      encodeFit(Array.from({ length: count }, () => set(setType(ACTIVE))));
+
+    expect(parseStrengthSets(sets(MAX_STRENGTH_SETS))).toHaveLength(MAX_STRENGTH_SETS);
+    expect(() => parseStrengthSets(sets(MAX_STRENGTH_SETS + 1))).toThrow(
       new FitParseError("fit file exceeds size limit"),
     );
   });

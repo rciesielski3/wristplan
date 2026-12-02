@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { BASE, encodeFit, fitCrc, wrapFit } from "../../../test/fit-helpers";
-import { MAX_FIT_BYTES } from "../garmin";
-import { FitParseError, parseStrengthSets, type StrengthSet } from "./strength";
+import {
+  FitParseError,
+  MAX_STRENGTH_FIT_BYTES,
+  parseStrengthSets,
+  type StrengthSet,
+} from "./strength";
 
 const marker = "SECRETMARKER";
 const markerBytes = [...Buffer.from(marker)];
@@ -21,6 +25,48 @@ const SET_DEFINITION = [
 ];
 const SET_RECORD = [0, 16, 39, 0, 0, 8, 0, 160, 0, 1, 0, 202, 154, 59, 5, 0, 7, 0, 1, 0, 2, 0];
 const SET_DATA = [...SET_DEFINITION, ...SET_RECORD, ...SET_RECORD, ...SET_RECORD];
+
+const SET_FIELDS = [
+  "set_type",
+  "duration",
+  "repetitions",
+  "weight",
+  "start_time",
+  "category",
+  "category_subtype",
+] as const;
+
+const DEV_TYPES = [
+  { type: "a string", baseType: 7, bytes: [...Buffer.from("heavy\0")] },
+  { type: "a uint8", baseType: 2, bytes: [5] },
+  { type: "a uint8 array", baseType: 2, bytes: [0, 0] },
+  { type: "a uint16", baseType: BASE.uint16, bytes: [3, 0] },
+  { type: "a uint32", baseType: BASE.uint32, bytes: [1, 0, 0, 0] },
+  { type: "an unknown base type", baseType: 0x1f, bytes: [1] },
+];
+
+// field_description (206) naming developer field 0 of developer 0
+function description(name: string, baseType: number): number[] {
+  const text = [...Buffer.from(`${name}\0`)];
+  return [
+    ...[0x41, 0, 0, 206, 0, 4, 0, 1, 2, 1, 1, 2, 2, 1, 2, 3, text.length, 7],
+    ...[0x01, 0, 0, baseType, ...text],
+  ];
+}
+
+// The seed set definition and record, extended with one developer field.
+function developerSetData(name: string, baseType: number, bytes: readonly number[]): number[] {
+  return [
+    ...description(name, baseType),
+    ...[0x60, ...SET_DEFINITION.slice(1), 1, 0, bytes.length, 0],
+    ...SET_RECORD,
+    ...bytes,
+  ];
+}
+
+const DEVELOPER_SEEDS = SET_FIELDS.flatMap((name) =>
+  DEV_TYPES.map(({ baseType, bytes }) => developerSetData(name, baseType, bytes)),
+);
 
 function shortHeaderFit(data: readonly number[]): Uint8Array {
   const body = [
@@ -107,10 +153,10 @@ function fuzz(inputs: Iterable<Uint8Array>) {
   return outcome;
 }
 
-function* mutations(seed: number, count: number) {
+function* mutations(seed: number, count: number, seeds: readonly (readonly number[])[]) {
   const next = prng(seed);
   for (let i = 0; i < count; i++) {
-    const data = [...SET_DATA];
+    const data = [...(seeds[i % seeds.length] ?? [])];
     for (let edits = 1 + next(4); edits > 0; edits--) {
       const at = next(data.length);
       const kind = next(4);
@@ -132,7 +178,14 @@ describe("parseStrengthSets with hostile input", () => {
   });
 
   it("yields typed sets or a typed error for mutated records with valid checksums", () => {
-    const outcome = fuzz(mutations(1, 3000));
+    const outcome = fuzz(mutations(1, 3000, [SET_DATA]));
+
+    expect(outcome.parsed).toBeGreaterThan(100);
+    expect(outcome.rejected).toBeGreaterThan(100);
+  });
+
+  it("yields typed sets or a typed error for mutated developer structures", () => {
+    const outcome = fuzz(mutations(4, 4000, DEVELOPER_SEEDS));
 
     expect(outcome.parsed).toBeGreaterThan(100);
     expect(outcome.rejected).toBeGreaterThan(100);
@@ -181,13 +234,18 @@ describe("parseStrengthSets with hostile input", () => {
     ],
     ["255 missing developer fields", () => wrapFit([0x60, 0, 0, 225, 0, 0, 255, ...markerBytes])],
     ["a compressed timestamp without a reference", () => wrapFit([...SET_DEFINITION, 0x80])],
+    ["a zero-size native field", () => wrapFit([0x40, 0, 0, 225, 0, 1, 5, 0, BASE.enum, 0])],
+    [
+      "a zero-size developer field",
+      () => wrapFit([0x60, 0, 0, 225, 0, 1, 5, 1, BASE.enum, 1, 0, 0, 0, 0x00, 1]),
+    ],
     ["a second concatenated file", () => Uint8Array.from([...encodeFit([]), ...encodeFit([])])],
   ])("rejects %s", (_label, build) => {
     expectSafeRejection(build());
   });
 
   it("treats input exactly at the size limit as content, not as oversize", () => {
-    expectSafeRejection(new Uint8Array(MAX_FIT_BYTES));
+    expectSafeRejection(new Uint8Array(MAX_STRENGTH_FIT_BYTES));
   });
 
   it("returns an empty list for many tiny records without a set type", () => {
@@ -222,7 +280,7 @@ describe("parseStrengthSets with hostile input", () => {
         repetitions: 0,
         weightKg: null,
         category: null,
-        categorySubtype: 0,
+        categorySubtype: null,
         startTime: null,
       },
     ]);
@@ -243,6 +301,42 @@ describe("parseStrengthSets with hostile input", () => {
     parseStrengthSets(bytes);
 
     expect(bytes).toEqual(before);
+  });
+});
+
+describe("parseStrengthSets with developer fields", () => {
+  const native = parseStrengthSets(wrapFit([...SET_DEFINITION, ...SET_RECORD]));
+
+  it.each(SET_FIELDS.flatMap((name) => DEV_TYPES.map((dev) => ({ name, ...dev }))))(
+    "keeps native values when $type developer field is named $name",
+    ({ name, baseType, bytes }) => {
+      const file = wrapFit(developerSetData(name, baseType, bytes));
+
+      expect(parseStrengthSets(file)).toStrictEqual(native);
+    },
+  );
+
+  it("parses a Connect IQ style file with its own developer field", () => {
+    const file = wrapFit(developerSetData("bar_speed", BASE.uint16, [42, 0]));
+
+    expect(native).toMatchObject([{ type: "active", weightKg: 10, categorySubtype: 1 }]);
+    expect(parseStrengthSets(file)).toStrictEqual(native);
+  });
+
+  it("does not take values from a developer field the set has no native field for", () => {
+    const file = wrapFit([
+      ...description("weight", BASE.uint16),
+      ...[0x60, 0, 0, 225, 0, 1, 5, 1, BASE.enum, 1, 0, 2, 0],
+      ...[0x00, 1, 99, 0],
+    ]);
+
+    expect(parseStrengthSets(file)).toMatchObject([{ type: "active", weightKg: null }]);
+  });
+
+  it("reads big-endian sets", () => {
+    const file = wrapFit([0x40, 0, 1, 0, 225, 2, 4, 2, BASE.uint16, 5, 1, BASE.enum, 0, 0, 160, 1]);
+
+    expect(parseStrengthSets(file)).toMatchObject([{ type: "active", weightKg: 10 }]);
   });
 });
 
