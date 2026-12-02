@@ -1,8 +1,9 @@
 import FitParser, { FitEncoder, type FitRawMessage, readFitMessages } from "fit-file-parser";
 
-// Parsing is synchronous; real strength files are about 120 KB.
-export const MAX_STRENGTH_FIT_BYTES = 5 * 1024 * 1024;
-// A file under the byte cap can still hold millions of two-byte sets.
+// The decoder builds every record before any count check, so only this cap bounds memory and
+// time. Real strength files are about 120 KB.
+export const MAX_STRENGTH_FIT_BYTES = 1024 * 1024;
+// Limits the size of the result, not the parsing work.
 export const MAX_STRENGTH_SETS = 10_000;
 const SET_MESSAGE = 225;
 const SET_TYPE_FIELD = 5;
