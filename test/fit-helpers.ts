@@ -18,7 +18,7 @@ const CRC_TABLE = [
   0x5000, 0x9c01, 0x8801, 0x4400,
 ];
 
-function fitCrc(bytes: readonly number[]): number {
+export function fitCrc(bytes: Iterable<number>): number {
   let crc = 0;
   for (const byte of bytes) {
     for (const nibble of [byte & 0xf, byte >> 4]) {
