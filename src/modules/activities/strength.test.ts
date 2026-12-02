@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVE,
   BASE,
+  category,
+  duration,
   encodeFit,
   FIT_EPOCH_MS,
-  type FitField,
-  type FitMessage,
+  field,
+  NONE16,
+  NONE32,
+  REST,
+  repetitions,
+  set,
+  setType,
+  startTime,
+  subtype,
+  weight,
   wrapFit,
 } from "../../../test/fit-helpers";
 import {
@@ -13,26 +24,6 @@ import {
   MAX_STRENGTH_SETS,
   parseStrengthSets,
 } from "./strength";
-
-// Field numbers and scales: message 225 in fit-file-parser/dist/profile.js.
-const field = (num: number, base: FitField["base"], ...values: number[]): FitField => ({
-  num,
-  base,
-  values,
-});
-const duration = (raw: number) => field(0, BASE.uint32, raw);
-const repetitions = (raw: number) => field(3, BASE.uint16, raw);
-const weight = (raw: number) => field(4, BASE.uint16, raw);
-const setType = (raw: number) => field(5, BASE.enum, raw);
-const startTime = (raw: number) => field(6, BASE.uint32, raw);
-const category = (...raw: number[]) => field(7, BASE.uint16, ...raw);
-const subtype = (...raw: number[]) => field(8, BASE.uint16, ...raw);
-const set = (...fields: FitField[]): FitMessage => ({ global: 225, fields });
-
-const REST = 0;
-const ACTIVE = 1;
-const NONE16 = 0xffff;
-const NONE32 = 0xffffffff;
 
 const empty = {
   durationSeconds: null,

@@ -2,7 +2,7 @@ import { formatDistance, formatDuration } from "../activities";
 import { parseDay } from "../calendar/dates";
 import { MAX_ANCHOR, MIN_ANCHOR } from "../calendar/grid";
 import type { PlanStats, TrendSeries, VolumeStats } from "./aggregate";
-import { formatDelta, formatOf, formatPercent } from "./format";
+import { formatDelta, formatOf, formatPercent, withKnown } from "./format";
 import type { DashboardData } from "./load";
 import {
   DEFAULT_PERIOD_COUNT,
@@ -22,6 +22,7 @@ const TREND_METRICS = [
 
 const SPORT_LABELS: Record<string, string> = {
   running: "Running",
+  treadmill_running: "Treadmill running",
   cycling: "Cycling",
   walking: "Walking",
   hiking: "Hiking",
@@ -75,11 +76,7 @@ export function volumeCell(s: VolumeStats): string {
   if (s.count === 0) return "0";
   const duration = formatDuration(s.durationSeconds);
   const distance = formatDistance(s.distanceMeters);
-  const part = (value: string, known: number) => {
-    if (known >= s.count) return value;
-    return `${known === 0 ? "—" : value} (${known} of ${s.count})`;
-  };
-  return `${s.count} · ${part(duration, s.durationKnown)} · ${part(distance, s.distanceKnown)}`;
+  return `${s.count} · ${withKnown(duration, s.durationKnown, s.count)} · ${withKnown(distance, s.distanceKnown, s.count)}`;
 }
 
 export function planCells(p: PlanStats) {
@@ -188,11 +185,15 @@ export interface KpiTile {
 // Same totals and wording as the dashboard volume table, over the loaded period set.
 export function buildKpiTiles(data: DashboardData): KpiTile[] {
   const o = data.volume.overall;
-  const known = (value: string, n: number) =>
-    n >= o.count ? value : `${n === 0 ? "—" : value} (${n} of ${o.count})`;
   return [
     { label: "Activities", value: String(o.count) },
-    { label: "Duration", value: known(formatDuration(o.durationSeconds), o.durationKnown) },
-    { label: "Distance", value: known(formatDistance(o.distanceMeters), o.distanceKnown) },
+    {
+      label: "Duration",
+      value: withKnown(formatDuration(o.durationSeconds), o.durationKnown, o.count),
+    },
+    {
+      label: "Distance",
+      value: withKnown(formatDistance(o.distanceMeters), o.distanceKnown, o.count),
+    },
   ];
 }

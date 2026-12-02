@@ -1,4 +1,14 @@
 import { expect, test } from "@playwright/test";
+import {
+  ACTIVE,
+  category,
+  encodeFit,
+  REST,
+  repetitions,
+  set,
+  setType,
+  weight,
+} from "../test/fit-helpers";
 
 // Read-only page: this spec has no buttons to click and must never click Sync or any publishing
 // button. Rows are seeded straight into e2e.db and removed afterwards; the spec runs in its own
@@ -87,6 +97,16 @@ test.beforeAll(async () => {
     null,
     null,
   );
+  const strength = db.prepare(
+    "INSERT INTO \"Activity\" (id, garminActivityId, name, sport, startTime, fitFile, updatedAt, lastSyncedAt) VALUES (?, ?, ?, 'strength_training', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+  );
+  const fit = encodeFit([
+    set(setType(ACTIVE), repetitions(10), weight(320), category(0)),
+    set(setType(ACTIVE), repetitions(8), category(0)),
+    set(setType(REST)),
+  ]);
+  strength.run("e2e-dash-a5", "9100000005", "Dash lift", "2026-06-11T08:00:00.000Z", fit);
+  strength.run("e2e-dash-a6", "9100000006", "Dash no fit", "2026-06-12T08:00:00.000Z", null);
   db.close();
 });
 
@@ -142,6 +162,30 @@ test("shows planned vs completed, trend estimates and notes", async ({ page }) =
   await expect(page.getByText("Last sync: never")).toBeVisible();
   await expect(page.getByText("Days are UTC and weeks run Monday to Sunday.")).toBeVisible();
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("shows strength totals per week and category with export links", async ({ page }) => {
+  await page.goto(`/dashboard?period=week&n=4&date=${ANCHOR}`);
+  await expect(page.getByRole("heading", { name: "Strength training", level: 2 })).toBeVisible();
+  const table = page.getByRole("table", { name: /^Active sets, reps and volume/ });
+  const row = table.getByRole("row", { name: /^Mon 2026-06-08/ });
+  await expect(row.getByRole("cell")).toHaveText(["bench_press", "2", "18", "200 kg (1 of 2)"]);
+  await expect(
+    page.getByText("Not included: 1 strength activity without a FIT file."),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "CSV" })).toHaveAttribute(
+    "href",
+    "/api/strength-sets?format=csv",
+  );
+  await expect(page.getByRole("link", { name: "JSON" })).toHaveAttribute(
+    "href",
+    "/api/strength-sets?format=json",
+  );
+  const csv = await page.request.get("/api/strength-sets?format=csv");
+  expect(csv.status()).toBe(200);
+  expect(await csv.text()).toContain('"2026-06-11","Dash lift",1,"active","bench_press",,10,20,');
+  const invalid = await page.request.get("/api/strength-sets?format=xml");
+  expect(invalid.status()).toBe(400);
 });
 
 test("counts a far-future plan as upcoming", async ({ page }) => {
