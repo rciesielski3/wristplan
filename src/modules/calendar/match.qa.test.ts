@@ -32,6 +32,9 @@ const TYPE_KEYS = [
   "RUNNING",
   "cycling",
   "trail_running",
+  "treadmill_running",
+  " Treadmill_Running ",
+  "virtual_run",
   "",
   null,
   "__proto__",
@@ -91,7 +94,8 @@ const shuffle = <T>(xs: readonly T[], r: () => number): T[] => {
   return out;
 };
 
-const typeKeyToRun = (k: string | null) => k !== null && k.trim().toLowerCase() === "running";
+const RUN_KEYS = new Set(["running", "treadmill_running"]);
+const typeKeyToRun = (k: string | null) => k !== null && RUN_KEYS.has(k.trim().toLowerCase());
 
 const checkInvariants = ({ scheduled, activities }: Gen) => {
   const res = matchWorkouts(scheduled, activities);
@@ -112,7 +116,7 @@ const checkInvariants = ({ scheduled, activities }: Gen) => {
     expect(s.matchSource).not.toBe("none");
     if (p.source === "auto") {
       expect(a.day).toBe(s.date);
-      // Only "running" maps to a sport today, and it maps to "run".
+      // Only RUN_KEYS map to a sport today, and they map to "run".
       expect(s.sport).toBe("run");
       expect(typeKeyToRun(a.typeKey)).toBe(true);
     } else {
