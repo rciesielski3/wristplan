@@ -38,7 +38,10 @@ export function strengthRows({ sessions }: StrengthSessions): StrengthExportRow[
 
 // Spreadsheets run a cell starting with these as a formula, even when quoted:
 // https://owasp.org/www-community/attacks/CSV_Injection
-const FORMULA_START = /^[=+\-@\t\r\n＝＋－＠]/;
+// Leading whitespace can be trimmed on import, so it does not hide the formula character. NEL,
+// the Mongolian vowel separator and the zero-width space are not covered by `\s`.
+const FORMULA_START =
+  /^(?:[\t\r\n]|[\s\u0085\u180e\u200b]*[=+\-@＝＋－＠\u2212\ufe62\ufe63\ufe66])/;
 
 function csvField(value: string | number | null): string {
   if (value === null) return "";
@@ -57,13 +60,19 @@ export interface StrengthExportDeps {
   readonly allowedHosts?: string | undefined;
 }
 
-const attachment = (body: string, type: string, extension: string) =>
+const attachment = (
+  body: string,
+  type: string,
+  extension: string,
+  extra: Record<string, string> = {},
+) =>
   new Response(body, {
     status: 200,
     headers: {
       "Content-Type": type,
       "Content-Disposition": `attachment; filename="strength-sets.${extension}"`,
       "Cache-Control": "no-store",
+      ...extra,
     },
   });
 
@@ -89,7 +98,12 @@ export function handleStrengthExport(
       const data = await loadStrengthSessions(deps.db());
       const sets = strengthRows(data);
       if (format === "csv") {
-        return attachment(toStrengthCsv(sets), "text/csv; charset=utf-8", "csv");
+        // The CSV body has no place for this without breaking spreadsheet imports.
+        return attachment(toStrengthCsv(sets), "text/csv; charset=utf-8", "csv", {
+          "X-Strength-Truncated": String(data.truncated),
+          "X-Strength-Missing-Fit": String(data.missingFit),
+          "X-Strength-Unparseable-Fit": String(data.unparseableFit),
+        });
       }
       const body = {
         sets,

@@ -338,6 +338,39 @@ describe("handleStrengthExport", () => {
   });
 });
 
+describe("CSV completeness headers", () => {
+  const read = (response: Response) =>
+    ["truncated", "missing-fit", "unparseable-fit"].map((name) =>
+      response.headers.get(`x-strength-${name}`),
+    );
+
+  it("reports a complete export", async () => {
+    await activity("2026-06-10T08:00:00Z");
+    expect(read(await get("?format=csv"))).toEqual(["false", "0", "0"]);
+  });
+
+  it("reports skipped files without adding lines to the body", async () => {
+    await activity("2026-06-10T08:00:00Z", { fitFile: null });
+    await activity("2026-06-11T08:00:00Z", { fitFile: null });
+    await activity("2026-06-12T08:00:00Z", { fitFile: Uint8Array.from([0]) });
+    const response = await get("?format=csv");
+    expect(read(response)).toEqual(["false", "2", "1"]);
+    expect(await response.text()).toBe(`${HEADER}\r\n`);
+  });
+
+  it("reports truncation at the cap", async () => {
+    await t.db.activity.createMany({
+      data: Array.from({ length: STRENGTH_ACTIVITY_LIMIT + 1 }, (_, i) => ({
+        garminActivityId: `${i}`,
+        sport: "strength_training",
+        startTime: new Date(Date.UTC(2026, 0, 1, 0, i)),
+        lastSyncedAt: new Date("2026-06-17T00:00:00Z"),
+      })),
+    });
+    expect(read(await get("?format=csv"))).toEqual(["true", `${STRENGTH_ACTIVITY_LIMIT}`, "0"]);
+  });
+});
+
 describe("toStrengthCsv", () => {
   const row = (activityName: string) => ({
     date: "2026-06-10",
@@ -367,6 +400,33 @@ describe("toStrengthCsv", () => {
     expect(nameField('=HYPERLINK("x")')).toBe('"\'=HYPERLINK(""x"")"');
     expect(nameField("")).toBe('""');
     expect(nameField("Leg day = fun")).toBe('"Leg day = fun"');
+  });
+
+  it.each([
+    " =1",
+    "   +1",
+    "\u00a0-1",
+    "\u3000@x",
+    "\ufeff=1",
+    "\v=1",
+    "\f=1",
+    "\u2028=1",
+    "\u0085=1",
+    "\u180e=1",
+    "\u200b=1",
+    " \u00a0\t=1",
+    " ＝1",
+    "\u22121",
+    "\ufe621",
+    "\ufe631",
+    "\ufe661",
+    " \u22121",
+  ])("neutralises a formula behind whitespace or a lookalike sign: %j", (name) => {
+    expect(nameField(name)).toBe(`"'${name}"`);
+  });
+
+  it.each([" Leg day", "\u00a0Push = pull", "  "])("leaves %j unchanged", (name) => {
+    expect(nameField(name)).toBe(`"${name}"`);
   });
 
   it("writes only the header for no rows", () => {
