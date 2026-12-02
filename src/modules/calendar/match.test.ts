@@ -27,10 +27,13 @@ describe("activitySport", () => {
     ["running", "run"],
     ["  Running ", "run"],
     ["RUNNING", "run"],
+    ["treadmill_running", "run"],
+    [" TREADMILL_RUNNING ", "run"],
     [null, null],
     ["", null],
     ["cycling", null],
     ["trail_running", null],
+    ["virtual_run", null],
     ["constructor", null],
     ["unknown_thing", null],
   ])("%j -> %j", (input, expected) => {
@@ -88,6 +91,23 @@ describe("matchWorkouts", () => {
       [
         act("a1", { startTime: new Date("2030-01-01T18:00:00Z") }),
         act("a2", { startTime: new Date("2030-01-01T07:00:00Z") }),
+      ],
+    );
+    expect(ids(r)).toEqual(["s1>a2:auto"]);
+    expect(r.unmatchedActivities).toEqual(["a1"]);
+  });
+
+  it("auto-matches a treadmill run to a planned run", () => {
+    const r = matchWorkouts([sch("s1")], [act("a1", { typeKey: "treadmill_running" })]);
+    expect(ids(r)).toEqual(["s1>a1:auto"]);
+  });
+
+  it("orders treadmill and outdoor runs together by start time", () => {
+    const r = matchWorkouts(
+      [sch("s1")],
+      [
+        act("a1", { startTime: new Date("2030-01-01T18:00:00Z") }),
+        act("a2", { typeKey: "treadmill_running", startTime: new Date("2030-01-01T07:00:00Z") }),
       ],
     );
     expect(ids(r)).toEqual(["s1>a2:auto"]);

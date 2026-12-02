@@ -368,6 +368,12 @@ describe("loadDashboard unavailable and mismatched plans", () => {
     },
   );
 
+  it("pairs a run plan with a treadmill_running activity", async () => {
+    await plan("2026-06-16");
+    await activity("g1", "2026-06-16T08:00:00Z", { sport: "treadmill_running" });
+    expect((await load()).plans?.overall).toMatchObject({ due: 1, matched: 1 });
+  });
+
   it("allows a manual link to an activity of another sport", async () => {
     await plan("2026-06-16", { matchSource: "manual", linkedGarminActivityId: "g1" });
     await activity("g1", "2026-06-16T08:00:00Z", { sport: "cycling" });

@@ -67,7 +67,7 @@ API (same-origin, Host-guarded; mutations also reject cross-origin requests): `G
 
 `/calendar` (`?view=week|month&date=YYYY-MM-DD`) shows scheduled workouts and synced activities. Schedule a workout on a date; Retry, Reschedule and Remove live in each item's Actions drawer under "Intervals.icu (real account)". Schedule, Retry, Reschedule and Remove publish to intervals.icu and act on your **real** account; they need `INTERVALS_API_KEY` (and `INTERVALS_ATHLETE_ID`), otherwise they fail as not configured. API: `GET|POST /api/schedule`, `PATCH|DELETE /api/schedule/<id>`, `POST /api/schedule/<id>/retry`, `PUT|DELETE /api/schedule/<id>/link`.
 
-Planned workouts are matched to completed activities by UTC day; only running activities match. Link, No match and Unlink (in the drawer under "Local match (this app only)") override the automatic match and change local data only.
+Planned workouts are matched to completed activities by UTC day; only activities of Garmin type `running` or `treadmill_running` match. Link, No match and Unlink (in the drawer under "Local match (this app only)") override the automatic match and change local data only.
 
 ## Dashboard
 
@@ -115,7 +115,7 @@ After pulling a change that adds a Prisma migration, back up the SQLite file, th
 - Only heart-rate targets and repeats are verified end to end on a watch. Pace, power, distance and padded-time workout text is accepted by intervals.icu, but the pace order (slow-fast vs fast-slow) and how pace steps render on the watch are unverified; a forum report says pace-range steps may not reach Garmin watches.
 - Retry of an already published event only moves its date; name, text and target are not refreshed.
 - Publishing looks the event up by external id over a window of about 366 days back and 731 ahead, and is not atomic; events dated outside that window are not found, and how the list endpoint behaves with very many events is unverified. A reschedule that succeeds remotely but fails locally leaves the two out of step until Retry. Events created by older versions before that lookup was added may be duplicated on the intervals.icu calendar; check the `wristplan-` external id prefix before deleting anything.
-- Planned vs completed matching is by UTC day and only running activities match.
+- Planned vs completed matching is by UTC day and only `running` and `treadmill_running` activities match.
 - Dashboard trends are estimates; Garmin training load, HR zones and training effect are not stored.
 - How far back the Garmin Personal API returns history is unverified; one account returned nothing before a given date.
 - FIT files are stored as blobs in the SQLite file.

@@ -30,8 +30,12 @@ export interface MatchResult {
   readonly unmatchedActivities: readonly string[];
 }
 
-// Unknown keys and run subtypes (e.g. trail_running) stay unmatched until real typeKeys are confirmed.
-const SPORT_BY_TYPE_KEY: ReadonlyMap<string, WorkoutSport> = new Map([["running", "run"]]);
+// Only typeKeys confirmed in real data map. Other run subtypes (e.g. trail_running, virtual_run)
+// and unknown keys stay unmatched.
+const SPORT_BY_TYPE_KEY: ReadonlyMap<string, WorkoutSport> = new Map([
+  ["running", "run"],
+  ["treadmill_running", "run"],
+]);
 
 export const activitySport = (typeKey: string | null): WorkoutSport | null =>
   typeKey === null ? null : (SPORT_BY_TYPE_KEY.get(typeKey.trim().toLowerCase()) ?? null);
