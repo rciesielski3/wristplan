@@ -53,6 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   return t.cleanup();
 });
 
@@ -104,6 +105,111 @@ describe("loadStrengthSessions", () => {
     expect(body).toMatchObject({ truncated: true, activityLimit: STRENGTH_ACTIVITY_LIMIT });
   });
 
+  const seedAtMinutes = (rows: readonly { id: string; minute: number }[]) =>
+    t.db.activity.createMany({
+      data: rows.map(({ id, minute }) => ({
+        garminActivityId: id,
+        name: id,
+        sport: "strength_training",
+        startTime: new Date(Date.UTC(2026, 0, 1, 0, minute)),
+        lastSyncedAt: new Date("2026-06-17T00:00:00Z"),
+        fitFile: fit,
+      })),
+    });
+  const filler = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ id: `fill${i}`, minute: 10 + i }));
+  // Decoding hundreds of files is not what the cap tests are about.
+  const stubBlobs = () =>
+    vi.spyOn(t.db.activity, "findUnique").mockResolvedValue({ fitFile: null } as never);
+
+  it("drops the oldest activity at the cap, breaking a start time tie by id", async () => {
+    await seedAtMinutes([
+      { id: "tie-b", minute: 0 },
+      { id: "tie-a", minute: 0 },
+      ...filler(STRENGTH_ACTIVITY_LIMIT - 1),
+    ]);
+    const read = stubBlobs();
+
+    const data = await loadStrengthSessions(t.db);
+
+    const ids = read.mock.calls.map(([args]) => args.where.garminActivityId);
+    expect(data.truncated).toBe(true);
+    expect(ids).toHaveLength(STRENGTH_ACTIVITY_LIMIT);
+    expect(ids[0]).toBe("tie-b");
+    expect(ids.at(-1)).toBe(`fill${STRENGTH_ACTIVITY_LIMIT - 2}`);
+    expect(ids).not.toContain("tie-a");
+  });
+
+  it("does not report truncation at exactly the cap, ignoring activities outside the range", async () => {
+    await seedAtMinutes(filler(STRENGTH_ACTIVITY_LIMIT));
+    await activity("2025-12-31T23:59:59Z");
+    stubBlobs();
+
+    const data = await loadStrengthSessions(t.db, { from: "2026-01-01", to: "2026-01-01" });
+
+    expect(data).toMatchObject({ truncated: false, missingFit: STRENGTH_ACTIVITY_LIMIT });
+  });
+
+  it("reads one FIT blob at a time and never with the activity list", async () => {
+    await activity("2026-06-08T08:00:00Z");
+    await activity("2026-06-09T08:00:00Z");
+    await activity("2026-06-10T08:00:00Z");
+    const list = vi.spyOn(t.db.activity, "findMany");
+    let open = 0;
+    let mostOpen = 0;
+    vi.spyOn(t.db.activity, "findUnique").mockImplementation((async () => {
+      mostOpen = Math.max(mostOpen, ++open);
+      await new Promise((resolve) => setImmediate(resolve));
+      open -= 1;
+      return { fitFile: fit };
+    }) as never);
+
+    const data = await loadStrengthSessions(t.db);
+
+    expect(data.sessions).toHaveLength(3);
+    expect(mostOpen).toBe(1);
+    expect(list.mock.calls[0]?.[0]?.select).not.toHaveProperty("fitFile");
+  });
+
+  it("counts an empty file as unreadable, not missing", async () => {
+    await activity("2026-06-08T08:00:00Z", { fitFile: new Uint8Array(0) });
+
+    expect(await loadStrengthSessions(t.db)).toMatchObject({ missingFit: 0, unparseableFit: 1 });
+  });
+
+  it("applies the day range when loading for a page", async () => {
+    await activity("2026-06-07T12:00:00Z");
+    await activity("2026-06-08T12:00:00Z");
+
+    const data = await tryLoadStrengthSessions(t.db, { from: "2026-06-08", to: "2026-06-08" });
+
+    expect(data?.sessions.map((s) => s.day)).toEqual(["2026-06-08"]);
+  });
+
+  it("returns null when reading a blob fails instead of counting the file as missing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await activity("2026-06-08T08:00:00Z");
+    vi.spyOn(t.db.activity, "findUnique").mockRejectedValue(new Error("private detail"));
+
+    expect(
+      await tryLoadStrengthSessions(t.db, { from: "2026-06-08", to: "2026-06-08" }),
+    ).toBeNull();
+  });
+
+  it("logs UnknownError for a thrown non-error", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(t.db.activity, "findMany").mockRejectedValue("private detail");
+
+    expect(
+      await tryLoadStrengthSessions(t.db, { from: "2026-06-08", to: "2026-06-14" }),
+    ).toBeNull();
+    expect((await get("?format=csv")).status).toBe(500);
+    expect(log.mock.calls).toEqual([
+      ["strength load failed: UnknownError"],
+      ["strength export failed: UnknownError"],
+    ]);
+  });
+
   it("returns null and logs only the error name when the database fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(t.db.activity, "findMany").mockRejectedValue(new TypeError("private detail"));
@@ -135,6 +241,58 @@ describe("handleStrengthExport", () => {
         "",
       ].join("\r\n"),
     );
+  });
+
+  it("dates rows by UTC day whatever the server time zone", async () => {
+    vi.stubEnv("TZ", "Pacific/Auckland");
+    await activity("2026-06-10T23:30:00Z");
+    await activity("2026-06-12T00:30:00Z");
+
+    const body = await (await get("?format=json")).json();
+
+    expect([...new Set(body.sets.map((s: { date: string }) => s.date))]).toEqual([
+      "2026-06-10",
+      "2026-06-12",
+    ]);
+  });
+
+  it("exports the header alone when there are no strength activities", async () => {
+    const response = await get("?format=csv");
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(`${HEADER}\r\n`);
+  });
+
+  it("answers a generic 500 for CSV when reading a blob fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await activity("2026-06-10T08:00:00Z");
+    vi.spyOn(t.db.activity, "findUnique").mockRejectedValue(new Error("private detail"));
+
+    const response = await get("?format=csv");
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(await response.json()).toEqual({ error: "internal error" });
+  });
+
+  it("accepts a configured extra host", async () => {
+    const response = await handleStrengthExport(
+      new Request("http://x/api/strength-sets?format=csv", { headers: { host: "box.lan" } }),
+      { db: () => t.db, allowedHosts: "box.lan" },
+    );
+    expect(response.status).toBe(200);
+  });
+
+  // A download link or a typed URL, like the other read-only GET routes.
+  it.each(["none", "cross-site"])("allows a GET with sec-fetch-site %s", async (site) => {
+    const response = await handleStrengthExport(
+      new Request("http://x/api/strength-sets?format=csv", {
+        headers: { host: "localhost", "sec-fetch-site": site },
+      }),
+      { db: () => t.db },
+    );
+    expect(response.status).toBe(200);
   });
 
   it("exports JSON with nulls and the skipped-file counts", async () => {

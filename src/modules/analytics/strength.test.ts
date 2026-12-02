@@ -51,7 +51,49 @@ describe("aggregateStrength", () => {
   });
 });
 
+describe("aggregateStrength boundaries", () => {
+  it("keeps a week spanning New Year together and orders categories within it", () => {
+    const rows = aggregateStrength([
+      session("2026-01-04", set({ category: "squat" })),
+      session("2025-12-29", set()),
+      session("2025-12-28", set()),
+    ]);
+    expect(rows.map((r) => [r.week, r.category, r.sets])).toEqual([
+      ["2025-12-22", "bench_press", 1],
+      ["2025-12-29", "bench_press", 1],
+      ["2025-12-29", "squat", 1],
+    ]);
+  });
+
+  it("treats zero reps and zero weight as known values", () => {
+    const [row] = aggregateStrength([
+      session("2026-06-08", set({ repetitions: 0 }), set({ weightKg: 0 })),
+    ]);
+    expect(row).toMatchObject({ reps: 10, repsKnown: 2, volumeKg: 0, volumeKnown: 2 });
+  });
+
+  it("has no row for a session with only rest sets", () => {
+    expect(aggregateStrength([session("2026-06-08", set({ type: "rest" }))])).toEqual([]);
+  });
+});
+
 describe("buildStrengthView", () => {
+  it("explains n of m when only volume is incomplete", () => {
+    const view = buildStrengthView(
+      data({ sessions: [session("2026-06-08", set({ weightKg: null }))] }),
+    );
+    expect(view?.rows[0]).toMatchObject({ reps: "10", volume: "— (0 of 1)" });
+    expect(view?.hasUnknown).toBe(true);
+  });
+
+  it("shows complete totals without n of m, rounded to one decimal", () => {
+    const view = buildStrengthView(
+      data({ sessions: [session("2026-06-08", set({ repetitions: 3, weightKg: 2.0625 }))] }),
+    );
+    expect(view?.rows[0]).toMatchObject({ sets: "1", reps: "3", volume: "6.2 kg" });
+    expect(view?.hasUnknown).toBe(false);
+  });
+
   it("formats cells with n of m and labels a null category Unknown", () => {
     const view = buildStrengthView(
       data({
