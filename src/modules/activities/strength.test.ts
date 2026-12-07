@@ -208,6 +208,16 @@ describe("parseStrengthSets exercise names", () => {
     ).toEqual(["Bench"]);
   });
 
+  it("keeps names aligned after sets without a valid type", () => {
+    const untyped = set(setType(255), category(5), subtype(9));
+    const titles = [exerciseTitle(0, 1, "Bench"), exerciseTitle(5, 9, "Plank")];
+
+    expect(names(...titles, untyped, active([0], [1]), untyped, active([5], [9]))).toEqual([
+      "Bench",
+      "Plank",
+    ]);
+  });
+
   it("uses the position of the chosen category", () => {
     const titles = [exerciseTitle(60_000, 7, "unused"), exerciseTitle(5, 9, "Plank")];
 
@@ -234,6 +244,20 @@ describe("parseStrengthSets exercise names", () => {
     const narrow = set(setType(ACTIVE), field(7, BASE.enum, 0), subtype(1));
 
     expect(names(exerciseTitle(0, 1, "Bench"), narrow)).toEqual([null]);
+  });
+
+  it("has no name when the set category lacks the standard uint16 base type", () => {
+    // Base type 0x04 is uint16 without the endian flag; the profile decoder still accepts it.
+    const file = wrapFit([
+      ...[0x40, 0, 0, 8, 1, 3, 0, 2, BASE.uint16, 1, 2, BASE.uint16, 2, 4, BASE.string],
+      ...[0x00, 0, 0, 1, 0, ...Buffer.from("Row\0")],
+      ...[0x40, 0, 0, 225, 0, 3, 5, 1, BASE.enum, 7, 2, 0x04, 8, 2, BASE.uint16],
+      ...[0x00, 1, 0, 0, 1, 0],
+    ]);
+
+    expect(parseStrengthSets(file)).toMatchObject([
+      { category: "bench_press", exerciseName: null },
+    ]);
   });
 
   it("reads big-endian sets and titles", () => {

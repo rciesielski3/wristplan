@@ -178,6 +178,15 @@ describe("buildStrengthView", () => {
     expect(buildStrengthView(data())).toEqual({ rows: [], hasUnknown: false, notices: [] });
   });
 
+  it("labels a row with the exercise name and keeps its category", () => {
+    const view = buildStrengthView(
+      data({ sessions: [session("2026-06-08", set({ exerciseName: "Incline press" }))] }),
+    );
+    expect(view?.rows.map((r) => [r.exercise, r.category])).toEqual([
+      ["Incline press", "bench_press"],
+    ]);
+  });
+
   it("keeps row keys unique when a name equals its category", () => {
     const view = buildStrengthView(
       data({
