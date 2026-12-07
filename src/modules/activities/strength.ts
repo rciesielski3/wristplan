@@ -19,6 +19,7 @@ const SET_CATEGORY_FIELD = 7;
 const TITLE_MESSAGE = 264;
 const UINT16 = 0x84;
 const STRING_TYPE_ID = 7;
+const INVISIBLE_ONLY = /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}]*$/u;
 
 export class FitParseError extends Error {
   override readonly name = "FitParseError";
@@ -75,8 +76,9 @@ function titleName(title: FitRawMessage): string | null {
   } catch {
     return null;
   }
-  const clean = text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "").trim();
-  return Array.from(clean).slice(0, MAX_EXERCISE_NAME_LENGTH).join("") || null;
+  const clean = text.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "").trim();
+  const name = Array.from(clean).slice(0, MAX_EXERCISE_NAME_LENGTH).join("").trim();
+  return INVISIBLE_ONLY.test(name) ? null : name;
 }
 
 function titleKey(title: FitRawMessage): string | null {
@@ -103,6 +105,16 @@ function exerciseNames(titles: readonly FitRawMessage[]): ReadonlyMap<string, st
   return names;
 }
 
+// A separate pass: selecting titles makes the reader validate their definitions, and names are
+// optional, so that must never reject a file whose sets are readable.
+function readExerciseNames(bytes: Uint8Array): ReadonlyMap<string, string> {
+  try {
+    return exerciseNames(readFitMessages(bytes, { messageNumbers: [TITLE_MESSAGE] }).messages);
+  } catch {
+    return new Map();
+  }
+}
+
 // The profile decoder turns categories into names, but titles are keyed by the number.
 function categoryNumber(set: FitRawMessage, index: number): number | null {
   const field = fieldOf(set, SET_CATEGORY_FIELD);
@@ -113,11 +125,9 @@ function categoryNumber(set: FitRawMessage, index: number): number | null {
 
 function decode(bytes: Uint8Array) {
   // Rejects bad checksums, truncation, trailing bytes and zero-size fields.
-  const { messages } = readFitMessages(bytes, { messageNumbers: [SET_MESSAGE, TITLE_MESSAGE] });
+  const { messages } = readFitMessages(bytes, { messageNumbers: [SET_MESSAGE] });
   // Sets without a type are dropped anyway, so they do not count towards the limit.
-  const typed = messages.filter(
-    (m) => m.globalMessageNumber === SET_MESSAGE && fieldOf(m, SET_TYPE_FIELD),
-  );
+  const typed = messages.filter((m) => m.fields.some((f) => f.fieldNumber === SET_TYPE_FIELD));
   if (typed.length > MAX_STRENGTH_SETS) throw new FitParseError("fit file exceeds size limit");
   // The library defaults (`force`) skip CRC checks and tolerate truncation.
   const parser = new FitParser({ force: false, strict: true, mode: "list" });
@@ -126,8 +136,7 @@ function decode(bytes: Uint8Array) {
     data = result;
   });
   if (!data) throw new Error("fit decoder returned no data");
-  const titles = messages.filter((m) => m.globalMessageNumber === TITLE_MESSAGE);
-  return { data, typed, names: exerciseNames(titles) };
+  return { data, typed, names: readExerciseNames(bytes) };
 }
 
 const finiteNumber = (value: unknown) =>

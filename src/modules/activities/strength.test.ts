@@ -296,11 +296,19 @@ describe("parseStrengthSets exercise names", () => {
     expect(nameOf(title(uint16(0, 0), uint16(1, 1)))).toBeNull();
   });
 
-  it("rejects a structurally invalid title definition with a typed error", () => {
-    // A uint16 field declaring 3 bytes.
-    const file = wrapFit([0x40, 0, 0, 8, 1, 1, 0, 3, BASE.uint16, 0x00, 0, 0, 0]);
+  it.each([
+    ["a uint16 of 3 bytes", [3, 3, BASE.uint16]],
+    ["an unknown base type", [3, 1, 0x1f]],
+    ["a reserved base type bit", [3, 1, 0x27]],
+    ["a uint32 of 2 bytes", [254, 2, BASE.uint32]],
+    ["a uint16 of 1 byte", [254, 1, BASE.uint16]],
+  ])("keeps the sets, without names, when a title declares %s", (_label, definition) => {
+    const records = encodeFit([exerciseTitle(0, 1, "Bench"), active([0], [1])]).slice(14, -2);
+    const file = wrapFit([0x41, 0, 0, 8, 1, 1, ...definition, ...records]);
 
-    expect(() => parseStrengthSets(file)).toThrow(new FitParseError("invalid fit file"));
+    expect(parseStrengthSets(file)).toMatchObject([
+      { category: "bench_press", categorySubtype: 1, exerciseName: null },
+    ]);
   });
 
   it("keeps the first usable title of a pair", () => {
@@ -320,7 +328,25 @@ describe("parseStrengthSets exercise names", () => {
   });
 
   it("strips control and bidi control characters", () => {
-    expect(nameOf(exerciseTitle(0, 1, "‮ Be\r\nn\u0007c\u0085h⁦ "))).toBe("Bench");
+    expect(nameOf(exerciseTitle(0, 1, "\u202e Be\r\nn\u0007c\u0085h\u2066 "))).toBe("Bench");
+  });
+
+  it.each(["\u200b", "\u2060", "\u00ad", "\u200d\ufe0f", "\u3164", " \u200b \u2060 ", "\u2028"])(
+    "has no name for the invisible text %j",
+    (invisible) => {
+      expect(nameOf(exerciseTitle(0, 1, invisible))).toBeNull();
+    },
+  );
+
+  it("strips line and paragraph separators but keeps joiners inside a name", () => {
+    expect(nameOf(exerciseTitle(0, 1, "Be\u2028n\u2029ch"))).toBe("Bench");
+    expect(nameOf(exerciseTitle(0, 1, "👩\u200d🚀"))).toBe("👩\u200d🚀");
+  });
+
+  it("trims what truncation leaves at the end", () => {
+    const head = "a".repeat(MAX_EXERCISE_NAME_LENGTH - 1);
+
+    expect(nameOf(exerciseTitle(0, 1, `${head} tail`, 200))).toBe(head);
   });
 
   it("caps the length without splitting a character", () => {
