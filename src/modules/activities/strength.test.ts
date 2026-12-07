@@ -5,6 +5,7 @@ import {
   category,
   duration,
   encodeFit,
+  exerciseTitle,
   FIT_EPOCH_MS,
   field,
   NONE16,
@@ -15,11 +16,15 @@ import {
   setType,
   startTime,
   subtype,
+  text,
+  title,
   weight,
   wrapFit,
 } from "../../../test/fit-helpers";
 import {
   FitParseError,
+  MAX_EXERCISE_NAME_LENGTH,
+  MAX_EXERCISE_TITLES,
   MAX_STRENGTH_FIT_BYTES,
   MAX_STRENGTH_SETS,
   parseStrengthSets,
@@ -31,6 +36,7 @@ const empty = {
   weightKg: null,
   category: null,
   categorySubtype: null,
+  exerciseName: null,
   startTime: null,
 };
 
@@ -63,6 +69,7 @@ describe("parseStrengthSets", () => {
         weightKg: 22.5,
         category: "bench_press",
         categorySubtype: 7,
+        exerciseName: null,
         startTime: new Date(FIT_EPOCH_MS + 1_000_000_000_000),
       },
       { ...empty, type: "rest", durationSeconds: 60 },
@@ -168,5 +175,146 @@ describe("parseStrengthSets", () => {
     expect(() => parseStrengthSets(sets(MAX_STRENGTH_SETS + 1))).toThrow(
       new FitParseError("fit file exceeds size limit"),
     );
+  });
+});
+
+describe("parseStrengthSets exercise names", () => {
+  const active = (cat: number[], sub: number[]) =>
+    set(setType(ACTIVE), category(...cat), subtype(...sub));
+  const names = (...messages: Parameters<typeof encodeFit>[0]) =>
+    parseStrengthSets(encodeFit(messages)).map((s) => s.exerciseName);
+  const nameOf = (...titles: Parameters<typeof encodeFit>[0]) =>
+    names(...titles, active([0], [1]))[0];
+  const uint16 = (num: number, value: number) => field(num, BASE.uint16, value);
+  const raw = (num: number, ...bytes: number[]) => field(num, BASE.string, ...bytes);
+
+  it("joins on category and subtype, wherever the titles are in the file", () => {
+    expect(
+      names(
+        exerciseTitle(0, 1, "Bench"),
+        active([0], [1]),
+        active([5], [1]),
+        active([0], [2]),
+        exerciseTitle(5, 1, "Zażółć 🏋"),
+      ),
+    ).toEqual(["Bench", "Zażółć 🏋", null]);
+  });
+
+  it("joins each set to its own raw message after a dropped set", () => {
+    const dropped = set(setType(7), category(5), subtype(9));
+
+    expect(
+      names(dropped, exerciseTitle(0, 1, "Bench"), exerciseTitle(5, 9, "Plank"), active([0], [1])),
+    ).toEqual(["Bench"]);
+  });
+
+  it("uses the position of the chosen category", () => {
+    const titles = [exerciseTitle(60_000, 7, "unused"), exerciseTitle(5, 9, "Plank")];
+
+    expect(names(...titles, active([60_000, 5], [7, 9]), active([NONE16, 5], [7, 9]))).toEqual([
+      "Plank",
+      "Plank",
+    ]);
+  });
+
+  it("has no name without a subtype, a category or a title", () => {
+    expect(
+      names(
+        exerciseTitle(0, 1, "Bench"),
+        active([0], [NONE16]),
+        active([NONE16], [1]),
+        set(setType(ACTIVE), category(0)),
+        set(setType(ACTIVE), subtype(1)),
+      ),
+    ).toEqual([null, null, null, null]);
+    expect(nameOf()).toBeNull();
+  });
+
+  it("has no name when the set category is not a uint16 field", () => {
+    const narrow = set(setType(ACTIVE), field(7, BASE.enum, 0), subtype(1));
+
+    expect(names(exerciseTitle(0, 1, "Bench"), narrow)).toEqual([null]);
+  });
+
+  it("reads big-endian sets and titles", () => {
+    const file = wrapFit([
+      ...[0x40, 0, 1, 1, 8, 3, 0, 2, BASE.uint16, 1, 2, BASE.uint16, 2, 4, BASE.string],
+      ...[0x00, 0, 5, 1, 2, ...Buffer.from("Row\0")],
+      ...[0x40, 0, 1, 0, 225, 3, 5, 1, BASE.enum, 7, 2, BASE.uint16, 8, 2, BASE.uint16],
+      ...[0x00, 1, 0, 5, 1, 2],
+    ]);
+
+    expect(parseStrengthSets(file)).toMatchObject([{ category: "core", exerciseName: "Row" }]);
+  });
+
+  it.each([
+    ["an empty name", text(2, "")],
+    ["only spaces and control characters", text(2, " \t\n ")],
+    ["invalid UTF-8", raw(2, 0xff, 0xfe, 0)],
+    ["a truncated UTF-8 sequence", raw(2, 0x41, 0xc5)],
+    ["a name that is not a string", uint16(2, 65)],
+  ])("ignores a title with %s", (_label, nameField) => {
+    expect(nameOf(title(uint16(0, 0), uint16(1, 1), nameField))).toBeNull();
+  });
+
+  it.each([
+    ["no category", [uint16(1, 1)]],
+    ["no exercise", [uint16(0, 0)]],
+    ["an invalid category", [uint16(0, NONE16), uint16(1, 1)]],
+    ["a uint32 category", [field(0, BASE.uint32, 0), uint16(1, 1)]],
+    ["an enum exercise", [uint16(0, 0), field(1, BASE.enum, 1)]],
+    ["a category array", [field(0, BASE.uint16, 0, 0), uint16(1, 1)]],
+  ])("ignores a title with %s", (_label, ids) => {
+    expect(nameOf(title(...ids, text(2, "Bench")))).toBeNull();
+  });
+
+  it("ignores a title without a name field", () => {
+    expect(nameOf(title(uint16(0, 0), uint16(1, 1)))).toBeNull();
+  });
+
+  it("rejects a structurally invalid title definition with a typed error", () => {
+    // A uint16 field declaring 3 bytes.
+    const file = wrapFit([0x40, 0, 0, 8, 1, 1, 0, 3, BASE.uint16, 0x00, 0, 0, 0]);
+
+    expect(() => parseStrengthSets(file)).toThrow(new FitParseError("invalid fit file"));
+  });
+
+  it("keeps the first usable title of a pair", () => {
+    const titles = ["", "First", "Second"].map((name) => exerciseTitle(0, 1, name));
+
+    expect(nameOf(...titles)).toBe("First");
+  });
+
+  it("cuts the name at the first NUL, ignoring the padding", () => {
+    const padded = raw(2, ...Buffer.from("Bench\0junk"), 0xff);
+
+    expect(nameOf(title(uint16(0, 0), uint16(1, 1), padded))).toBe("Bench");
+  });
+
+  it("reads a name filling the whole field", () => {
+    expect(nameOf(exerciseTitle(0, 1, "Bench", 5))).toBe("Bench");
+  });
+
+  it("strips control and bidi control characters", () => {
+    expect(nameOf(exerciseTitle(0, 1, "‮ Be\r\nn\u0007c\u0085h⁦ "))).toBe("Bench");
+  });
+
+  it("caps the length without splitting a character", () => {
+    const head = "a".repeat(MAX_EXERCISE_NAME_LENGTH - 1);
+
+    expect(nameOf(exerciseTitle(0, 1, `${head}🏋🏋`, 200))).toBe(`${head}🏋`);
+  });
+
+  it("considers only a bounded number of titles", () => {
+    const fillers = (count: number) =>
+      Array.from({ length: count }, (_, i) => exerciseTitle(1, i, "x", 2));
+    const wanted = exerciseTitle(0, 1, "Bench");
+
+    expect(nameOf(...fillers(MAX_EXERCISE_TITLES - 1), wanted)).toBe("Bench");
+    expect(nameOf(...fillers(MAX_EXERCISE_TITLES), wanted)).toBeNull();
+  });
+
+  it("does not count a title with a set type field as a set", () => {
+    expect(parseStrengthSets(encodeFit([title(setType(ACTIVE))]))).toEqual([]);
   });
 });

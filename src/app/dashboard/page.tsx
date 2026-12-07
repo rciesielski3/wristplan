@@ -221,10 +221,11 @@ export default async function Page({
               <>
                 <Scroll label="Strength training table">
                   <table>
-                    <caption>Active sets, reps and volume per week and exercise category</caption>
+                    <caption>Active sets, reps and volume per week and exercise</caption>
                     <thead>
                       <tr>
                         <th scope="col">Week</th>
+                        <th scope="col">Exercise</th>
                         <th scope="col">Category</th>
                         <th scope="col">Active sets</th>
                         <th scope="col">Reps</th>
@@ -233,8 +234,9 @@ export default async function Page({
                     </thead>
                     <tbody>
                       {strength.rows.map((r) => (
-                        <tr key={`${r.week} ${r.category}`}>
+                        <tr key={r.key}>
                           <th scope="row">{r.week}</th>
+                          <td>{r.exercise}</td>
                           <td>{r.category}</td>
                           <td>{r.sets}</td>
                           <td>{r.reps}</td>

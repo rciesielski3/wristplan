@@ -1,5 +1,5 @@
 // Minimal synthetic FIT encoder: https://developer.garmin.com/fit/protocol/
-export const BASE = { enum: 0x00, uint16: 0x84, uint32: 0x86 } as const;
+export const BASE = { enum: 0x00, string: 0x07, uint16: 0x84, uint32: 0x86 } as const;
 export const FIT_EPOCH_MS = Date.UTC(1989, 11, 31);
 
 export interface FitField {
@@ -73,6 +73,15 @@ export const startTime = (raw: number) => field(6, BASE.uint32, raw);
 export const category = (...raw: number[]) => field(7, BASE.uint16, ...raw);
 export const subtype = (...raw: number[]) => field(8, BASE.uint16, ...raw);
 export const set = (...fields: FitField[]): FitMessage => ({ global: 225, fields });
+
+export const text = (num: number, value: string, size = 32) => {
+  const bytes = new TextEncoder().encode(value);
+  return field(num, BASE.string, ...Array.from({ length: size }, (_, i) => bytes[i] ?? 0));
+};
+// Field numbers: message 264 (exercise_title) in fit-file-parser/dist/profile.js.
+export const title = (...fields: FitField[]): FitMessage => ({ global: 264, fields });
+export const exerciseTitle = (category: number, exercise: number, name: string, size?: number) =>
+  title(field(0, BASE.uint16, category), field(1, BASE.uint16, exercise), text(2, name, size));
 
 export const REST = 0;
 export const ACTIVE = 1;
