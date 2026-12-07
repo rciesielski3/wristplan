@@ -5,6 +5,7 @@ import {
   category,
   duration,
   encodeFit,
+  exerciseTitle,
   REST,
   repetitions,
   set,
@@ -20,9 +21,10 @@ import {
 } from "./strengthSessions";
 
 const HEADER =
-  "date,activityName,setOrder,type,category,categorySubtype,repetitions,weightKg,durationSeconds";
+  "date,activityName,setOrder,type,category,categorySubtype,repetitions,weightKg,durationSeconds,exerciseName";
 const fit = Uint8Array.from(
   encodeFit([
+    exerciseTitle(0, 1, "=Bench, wide"),
     set(setType(ACTIVE), duration(30_000), repetitions(10), weight(0), category(0), subtype(1)),
     set(setType(REST)),
   ]),
@@ -236,8 +238,8 @@ describe("handleStrengthExport", () => {
     expect(await response.text()).toBe(
       [
         HEADER,
-        '"2026-06-10","Push, day",1,"active","bench_press",1,10,0,30',
-        '"2026-06-10","Push, day",2,"rest",,,,,',
+        '"2026-06-10","Push, day",1,"active","bench_press",1,10,0,30,"\'=Bench, wide"',
+        '"2026-06-10","Push, day",2,"rest",,,,,,',
         "",
       ].join("\r\n"),
     );
@@ -311,6 +313,10 @@ describe("handleStrengthExport", () => {
     expect(body.truncated).toBe(false);
     expect(body.sets).toHaveLength(2);
     expect(body.sets[0]).toMatchObject({ date: "2026-06-10", activityName: null, weightKg: 0 });
+    expect(body.sets.map((s: { exerciseName: unknown }) => s.exerciseName)).toEqual([
+      "=Bench, wide",
+      null,
+    ]);
     expect(body.sets[1]).toMatchObject({ setOrder: 2, repetitions: null, category: null });
   });
 
@@ -382,11 +388,12 @@ describe("toStrengthCsv", () => {
     repetitions: null,
     weightKg: null,
     durationSeconds: null,
+    exerciseName: null,
   });
   const nameField = (name: string) =>
     toStrengthCsv([row(name)])
       .slice(`${HEADER}\r\n"2026-06-10",`.length)
-      .replace(',1,"active",,,,,\r\n', "");
+      .replace(',1,"active",,,,,,\r\n', "");
 
   it.each(["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", "\nx", "＝1", "＋1", "－1", "＠x"])(
     "neutralises a name starting like a formula: %j",

@@ -281,6 +281,7 @@ describe("parseStrengthSets with hostile input", () => {
         weightKg: null,
         category: null,
         categorySubtype: null,
+        exerciseName: null,
         startTime: null,
       },
     ]);
@@ -331,6 +332,25 @@ describe("parseStrengthSets with developer fields", () => {
     ]);
 
     expect(parseStrengthSets(file)).toMatchObject([{ type: "active", weightKg: null }]);
+  });
+
+  // exercise_title for the seed set's first category and subtype, plus one developer string.
+  const titled = (nativeName: readonly number[]) =>
+    wrapFit([
+      ...description("wkt_step_name", 7),
+      ...[0x60, 0, 0, 8, 1, nativeName.length ? 3 : 2, 0, 2, BASE.uint16, 1, 2, BASE.uint16],
+      ...(nativeName.length ? [2, nativeName.length, 7] : []),
+      ...[1, 0, 4, 0],
+      ...[0x00, 5, 0, 1, 0, ...nativeName, ...Buffer.from("Dev\0")],
+      ...SET_DEFINITION,
+      ...SET_RECORD,
+    ]);
+
+  it.each([
+    ["overrides a native exercise name", [...Buffer.from("Row\0")], "Row"],
+    ["supplies a missing exercise name", [], null],
+  ])("never %s from a developer field", (_label, nativeName, expected) => {
+    expect(parseStrengthSets(titled(nativeName))).toMatchObject([{ exerciseName: expected }]);
   });
 
   it("reads big-endian sets", () => {

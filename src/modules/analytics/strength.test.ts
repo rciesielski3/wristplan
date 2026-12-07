@@ -10,6 +10,7 @@ const set = (extra: Partial<StrengthSet> = {}): StrengthSet => ({
   weightKg: 20,
   category: "bench_press",
   categorySubtype: null,
+  exerciseName: null,
   startTime: null,
   ...extra,
 });
@@ -72,6 +73,41 @@ describe("aggregateStrength boundaries", () => {
     expect(row).toMatchObject({ reps: 10, repsKnown: 2, volumeKg: 0, volumeKnown: 2 });
   });
 
+  it("splits a category by exercise name, unnamed first", () => {
+    const rows = aggregateStrength([
+      session(
+        "2026-06-08",
+        set({ exerciseName: "Incline press" }),
+        set(),
+        set({ exerciseName: "Floor press" }),
+        set({ exerciseName: "Incline press" }),
+      ),
+    ]);
+    expect(rows.map((r) => [r.exerciseName, r.sets, r.volumeKg])).toEqual([
+      [null, 1, 200],
+      ["Floor press", 1, 200],
+      ["Incline press", 2, 400],
+    ]);
+  });
+
+  it("never merges categories that share a name or lack one", () => {
+    const rows = aggregateStrength([
+      session(
+        "2026-06-08",
+        set({ category: "squat" }),
+        set(),
+        set({ category: "squat", exerciseName: "Hold" }),
+        set({ exerciseName: "Hold" }),
+      ),
+    ]);
+    expect(rows.map((r) => [r.category, r.exerciseName])).toEqual([
+      ["bench_press", null],
+      ["bench_press", "Hold"],
+      ["squat", null],
+      ["squat", "Hold"],
+    ]);
+  });
+
   it("has no row for a session with only rest sets", () => {
     expect(aggregateStrength([session("2026-06-08", set({ type: "rest" }))])).toEqual([]);
   });
@@ -109,14 +145,18 @@ describe("buildStrengthView", () => {
     );
     expect(view?.rows).toEqual([
       {
+        key: '["2026-06-08","squat",null]',
         week: "Mon 2026-06-08",
+        exercise: "squat",
         category: "squat",
         sets: "1",
         reps: "— (0 of 1)",
         volume: "— (0 of 1)",
       },
       {
+        key: '["2026-06-08","unknown",null]',
         week: "Mon 2026-06-08",
+        exercise: "Unknown",
         category: "Unknown",
         sets: "2",
         reps: "20",
@@ -136,6 +176,34 @@ describe("buildStrengthView", () => {
       expect.stringContaining("More than 500 strength activities"),
     ]);
     expect(buildStrengthView(data())).toEqual({ rows: [], hasUnknown: false, notices: [] });
+  });
+
+  it("labels a row with the exercise name and keeps its category", () => {
+    const view = buildStrengthView(
+      data({ sessions: [session("2026-06-08", set({ exerciseName: "Incline press" }))] }),
+    );
+    expect(view?.rows.map((r) => [r.exercise, r.category])).toEqual([
+      ["Incline press", "bench_press"],
+    ]);
+  });
+
+  it("keeps row keys unique when a name equals its category", () => {
+    const view = buildStrengthView(
+      data({
+        sessions: [
+          session(
+            "2026-06-08",
+            set({ category: "squat", repetitions: null }),
+            set({ category: "squat", exerciseName: "squat" }),
+          ),
+        ],
+      }),
+    );
+    expect(view?.rows.map((r) => [r.exercise, r.category, r.reps])).toEqual([
+      ["squat", "squat", "— (0 of 1)"],
+      ["squat", "squat", "10"],
+    ]);
+    expect(new Set(view?.rows.map((r) => r.key)).size).toBe(2);
   });
 
   it("is null when loading failed", () => {

@@ -16,6 +16,7 @@ const COLUMNS = [
   "repetitions",
   "weightKg",
   "durationSeconds",
+  "exerciseName",
 ] as const;
 
 export type StrengthExportRow = Record<(typeof COLUMNS)[number], string | number | null>;
@@ -32,6 +33,7 @@ export function strengthRows({ sessions }: StrengthSessions): StrengthExportRow[
       repetitions: set.repetitions,
       weightKg: set.weightKg,
       durationSeconds: set.durationSeconds,
+      exerciseName: set.exerciseName,
     })),
   );
 }
