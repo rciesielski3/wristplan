@@ -23,8 +23,8 @@ importers:
         specifier: 12.11.1
         version: 12.11.1
       fit-file-parser:
-        specifier: 6.2.10
-        version: 6.2.10
+        specifier: 7.2.0
+        version: 7.2.0
       next:
         specifier: 16.5.3
         version: 16.5.3(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1359,8 +1359,8 @@ packages:
     resolution: {integrity: sha512-f2JHn75x2JlwUwLenZypgczR7YWMb/uO9BvUXtus+JMgkbIkLADd38cI4EiV+OQqrGo1Zlq6V8wnqMJ8e62wUQ==}
     engines: {node: '>=20'}
 
-  fit-file-parser@6.2.10:
-    resolution: {integrity: sha512-BCitfBTjI8WFgk2hOMtwNkACSHhUxYADVzPVIn5HzIXMuNLZy/TaLZsyrZY1eoPyOEqAAf2bOju7zMm/3WZ2mQ==}
+  fit-file-parser@7.2.0:
+    resolution: {integrity: sha512-wSX6lOClUbBIzNsmGqmtwUfd7sU8DJPc9Ehzzknmld5CSqqHwxFRxX1GVVNwUBJ1C+f4ttbAYbvAU1hQCRVMyg==}
 
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
@@ -3202,7 +3202,7 @@ snapshots:
       fast-querystring: 1.1.2
       safe-regex2: 5.1.2
 
-  fit-file-parser@6.2.10:
+  fit-file-parser@7.2.0:
     dependencies:
       buffer: 6.0.3
 
